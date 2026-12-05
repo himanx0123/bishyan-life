@@ -1,0 +1,56 @@
+name: Build Android APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: barichello/godot-ci:4.3
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unzip project
+        run: |
+          command -v unzip || (apt-get update && apt-get install -y unzip)
+          ZIPFILE=$(ls *.zip | head -1)
+          echo "Using $ZIPFILE"
+          mkdir -p work
+          unzip -o "$ZIPFILE" -d work
+          ls -la work
+
+      - name: Setup Godot and Android
+        run: |
+          mkdir -v -p ~/.local/share/godot/export_templates/
+          mkdir -v -p ~/.config/godot/
+          mv /root/.local/share/godot/export_templates/${GODOT_VERSION}.stable ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable || true
+          keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android -keystore /root/debug.keystore -storepass android -dname "CN=Android Debug,O=Android,C=US" -validity 9999 -deststoretype pkcs12
+          for f in editor_settings-4.tres editor_settings-4.3.tres; do
+            cat > ~/.config/godot/$f <<'EOF'
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "/usr/lib/android-sdk"
+          export/android/debug_keystore = "/root/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          export/android/force_system_user = false
+          export/android/shutdown_adb_on_exit = true
+          EOF
+          done
+
+      - name: Import project
+        run: godot --headless --verbose --path work --import || true
+
+      - name: Export APK
+        run: |
+          mkdir -v -p build
+          godot --headless --verbose --path work --export-debug "Android" "$GITHUB_WORKSPACE/build/bishyan-life.apk"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: bishyan-life-apk
+          path: build/bishyan-life.apk
